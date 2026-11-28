@@ -1,0 +1,72 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import GameBoard from './components/GameBoard.jsx';
+import Keyboard from './components/Keyboard.jsx';
+import GameModal from './components/GameModal.jsx';
+import { ANSWERS, VALID_GUESSES } from './data/words.js';
+import { buildKeyboardStates, evaluateGuess } from './gameLogic.js';
+
+const chooseAnswer = () => ANSWERS[Math.floor(Math.random() * ANSWERS.length)];
+
+export default function App() {
+  const [solutionWord, setSolutionWord] = useState(chooseAnswer);
+  const [currentGuess, setCurrentGuess] = useState('');
+  const [pastGuesses, setPastGuesses] = useState([]);
+  const [gameStatus, setGameStatus] = useState('IN_PROGRESS');
+  const [message, setMessage] = useState('');
+
+  const results = useMemo(() => pastGuesses.map(g => evaluateGuess(g, solutionWord)), [pastGuesses, solutionWord]);
+  const keyboardStates = useMemo(() => buildKeyboardStates(pastGuesses, solutionWord), [pastGuesses, solutionWord]);
+
+  const handleKey = useCallback((key) => {
+    if (gameStatus !== 'IN_PROGRESS') return;
+    setMessage('');
+    if (key === 'BACKSPACE' || key === 'Backspace') {
+      setCurrentGuess(g => g.slice(0, -1));
+      return;
+    }
+    if (key === 'ENTER' || key === 'Enter') {
+      if (currentGuess.length !== 5) { setMessage('Enter five letters before submitting.'); return; }
+      if (!VALID_GUESSES.has(currentGuess)) { setMessage('That word is not in this practice list.'); return; }
+      const next = [...pastGuesses, currentGuess];
+      setPastGuesses(next);
+      setCurrentGuess('');
+      if (currentGuess === solutionWord) setGameStatus('WON');
+      else if (next.length === 6) setGameStatus('LOST');
+      return;
+    }
+    if (/^[a-z]$/i.test(key) && currentGuess.length < 5) {
+      setCurrentGuess(g => (g + key.toUpperCase()).slice(0, 5));
+    }
+  }, [currentGuess, gameStatus, pastGuesses, solutionWord]);
+
+  useEffect(() => {
+    const listener = (event) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.key === 'Enter' || event.key === 'Backspace' || /^[a-z]$/i.test(event.key)) {
+        event.preventDefault();
+        handleKey(event.key);
+      }
+    };
+    window.addEventListener('keydown', listener);
+    return () => window.removeEventListener('keydown', listener);
+  }, [handleKey]);
+
+  function restart() {
+    let next = chooseAnswer();
+    while (ANSWERS.length > 1 && next === solutionWord) next = chooseAnswer();
+    setSolutionWord(next);
+    setCurrentGuess('');
+    setPastGuesses([]);
+    setGameStatus('IN_PROGRESS');
+    setMessage('');
+  }
+
+  return <main className="app">
+    <header><h1>WORD GRID</h1><p>Find the hidden five-letter word in six attempts.</p></header>
+    <div className="status" aria-live="polite">{message || 'Type a word or use the keys below.'}</div>
+    <GameBoard guesses={pastGuesses} currentGuess={currentGuess} results={results} />
+    <Keyboard onKey={handleKey} states={keyboardStates} />
+    <footer>Green: exact position · Gold: included elsewhere · Gray: not included</footer>
+    <GameModal status={gameStatus} answer={solutionWord} onRestart={restart} />
+  </main>;
+}
